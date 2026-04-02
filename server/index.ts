@@ -1,0 +1,161 @@
+import express from 'express'
+import cookieParser from 'cookie-parser'
+import { analyzeSoul } from './lib/analysis'
+import {
+  ensureSchema,
+  getSessionData,
+  pingDatabase,
+  releaseDailyAnalysis,
+  reserveDailyAnalysis,
+  saveOnboarding,
+  storeAnalysis,
+  upsertGoogleUser,
+} from './lib/db'
+import { verifyGoogleCredential } from './lib/google'
+import { serverEnv } from './lib/env'
+import {
+  createSessionCookie,
+  getSessionCookieName,
+  getSessionCookieOptions,
+  parseSessionCookie,
+} from './lib/session'
+
+const app = express()
+
+app.use(express.json({ limit: '12mb' }))
+app.use(cookieParser())
+
+app.get('/api/health', async (_request, response) => {
+  try {
+    await pingDatabase()
+    response.json({ status: 'ok', timestamp: new Date().toISOString() })
+  } catch {
+    response.status(503).json({ status: 'degraded', timestamp: new Date().toISOString() })
+  }
+})
+
+app.get('/api/session', async (request, response) => {
+  const session = parseSessionCookie(request.cookies[getSessionCookieName()])
+
+  if (!session) {
+    response.json({
+      user: null,
+      onboarding: null,
+      usage: { limit: 3, usedToday: 0, remainingToday: 3 },
+    })
+    return
+  }
+
+  response.json(await getSessionData(session.userId))
+})
+
+app.post('/api/auth/google', async (request, response) => {
+  try {
+    const credential = String(request.body?.credential ?? '').trim()
+
+    if (!credential) {
+      response.status(400).json({ message: 'Google credential is missing.' })
+      return
+    }
+
+    const googleUser = await verifyGoogleCredential(credential)
+    const user = await upsertGoogleUser(googleUser)
+    const token = createSessionCookie(user.id)
+
+    response.cookie(getSessionCookieName(), token, getSessionCookieOptions())
+    response.json(await getSessionData(user.id))
+  } catch (error) {
+    response.status(401).json({
+      message: error instanceof Error ? error.message : 'Google login failed.',
+    })
+  }
+})
+
+app.post('/api/auth/logout', (_request, response) => {
+  response.clearCookie(getSessionCookieName(), getSessionCookieOptions())
+  response.status(204).end()
+})
+
+app.post('/api/onboarding', async (request, response) => {
+  const session = parseSessionCookie(request.cookies[getSessionCookieName()])
+
+  if (!session) {
+    response.status(401).json({ message: '로그인이 필요합니다.' })
+    return
+  }
+
+  const displayName = String(request.body?.displayName ?? '').trim()
+  const analysisFocus = String(request.body?.analysisFocus ?? '').trim()
+  const birthYearValue = request.body?.birthYear
+  const birthYear = typeof birthYearValue === 'number' ? birthYearValue : Number(birthYearValue)
+
+  if (displayName.length < 2 || analysisFocus.length < 4) {
+    response.status(400).json({ message: '온보딩 정보를 다시 확인해 주세요.' })
+    return
+  }
+
+  if (!Number.isFinite(birthYear) || birthYear < 1900 || birthYear > new Date().getFullYear()) {
+    response.status(400).json({ message: '출생 연도를 올바르게 입력해 주세요.' })
+    return
+  }
+
+  response.json(
+    await saveOnboarding(session.userId, {
+      displayName,
+      analysisFocus,
+      birthYear,
+    }),
+  )
+})
+
+app.post('/api/analyze', async (request, response) => {
+  const session = parseSessionCookie(request.cookies[getSessionCookieName()])
+
+  if (!session) {
+    response.status(401).json({ message: '로그인 후 이용해 주세요.' })
+    return
+  }
+
+  const sessionData = await getSessionData(session.userId)
+
+  if (!sessionData.onboarding) {
+    response.status(403).json({ message: '온보딩을 먼저 완료해 주세요.' })
+    return
+  }
+
+  const imageBase64 = String(request.body?.imageBase64 ?? '').trim()
+  const imageUrl = String(request.body?.imageUrl ?? '').trim()
+  const mimeType = String(request.body?.mimeType ?? 'image/jpeg').trim()
+
+  if (!imageBase64 || !imageUrl) {
+    response.status(400).json({ message: '분석에 필요한 이미지 정보가 누락되었습니다.' })
+    return
+  }
+
+  const reservedCount = await reserveDailyAnalysis(session.userId)
+
+  if (!reservedCount) {
+    response.status(429).json({ message: '하루 전생 체험 횟수(3회)를 모두 사용했습니다.' })
+    return
+  }
+
+  try {
+    const result = await analyzeSoul({ imageBase64, imageUrl, mimeType })
+    await storeAnalysis(session.userId, result)
+    response.json(result)
+  } catch (error) {
+    await releaseDailyAnalysis(session.userId)
+    response.status(500).json({
+      message: error instanceof Error ? error.message : '분석 요청 처리 중 오류가 발생했습니다.',
+    })
+  }
+})
+
+async function start() {
+  await ensureSchema()
+  app.listen(serverEnv.port, () => {
+    console.log(`SoulArchive API listening on http://localhost:${serverEnv.port}`)
+  })
+}
+
+void start()
