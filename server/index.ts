@@ -1,9 +1,12 @@
+import cors from 'cors'
 import express from 'express'
 import cookieParser from 'cookie-parser'
 import { analyzeSoul } from './lib/analysis'
 import {
   ensureSchema,
+  getAnalysisDetail,
   getSessionData,
+  listAnalyses,
   pingDatabase,
   releaseDailyAnalysis,
   reserveDailyAnalysis,
@@ -12,7 +15,7 @@ import {
   upsertGoogleUser,
 } from './lib/db'
 import { verifyGoogleCredential } from './lib/google'
-import { serverEnv } from './lib/env'
+import { getMissingRequiredEnvKeys, serverEnv, type RequiredKey } from './lib/env'
 import {
   createSessionCookie,
   getSessionCookieName,
@@ -22,10 +25,48 @@ import {
 
 const app = express()
 
+if (serverEnv.trustProxy) {
+  app.set('trust proxy', 1)
+}
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (!origin || serverEnv.corsOrigins.includes(origin)) {
+        callback(null, true)
+        return
+      }
+
+      callback(new Error('Origin is not allowed by CORS'))
+    },
+    credentials: true,
+  }),
+)
+
 app.use(express.json({ limit: '12mb' }))
 app.use(cookieParser())
 
+function respondIfMissingEnv(response: express.Response, keys: RequiredKey[]) {
+  const missingKeys = getMissingRequiredEnvKeys(keys)
+
+  if (!missingKeys.length) {
+    return false
+  }
+
+  response.status(503).json({
+    status: 'misconfigured',
+    message: `Missing server environment variables: ${missingKeys.join(', ')}`,
+    missingEnv: missingKeys,
+  })
+
+  return true
+}
+
 app.get('/api/health', async (_request, response) => {
+  if (respondIfMissingEnv(response, ['DATABASE_URL'])) {
+    return
+  }
+
   try {
     await pingDatabase()
     response.json({ status: 'ok', timestamp: new Date().toISOString() })
@@ -35,6 +76,10 @@ app.get('/api/health', async (_request, response) => {
 })
 
 app.get('/api/session', async (request, response) => {
+  if (respondIfMissingEnv(response, ['DATABASE_URL', 'SESSION_SECRET'])) {
+    return
+  }
+
   const session = parseSessionCookie(request.cookies[getSessionCookieName()])
 
   if (!session) {
@@ -50,6 +95,10 @@ app.get('/api/session', async (request, response) => {
 })
 
 app.post('/api/auth/google', async (request, response) => {
+  if (respondIfMissingEnv(response, ['DATABASE_URL', 'GOOGLE_CLIENT_ID', 'SESSION_SECRET'])) {
+    return
+  }
+
   try {
     const credential = String(request.body?.credential ?? '').trim()
 
@@ -77,6 +126,10 @@ app.post('/api/auth/logout', (_request, response) => {
 })
 
 app.post('/api/onboarding', async (request, response) => {
+  if (respondIfMissingEnv(response, ['DATABASE_URL', 'SESSION_SECRET'])) {
+    return
+  }
+
   const session = parseSessionCookie(request.cookies[getSessionCookieName()])
 
   if (!session) {
@@ -109,6 +162,10 @@ app.post('/api/onboarding', async (request, response) => {
 })
 
 app.post('/api/analyze', async (request, response) => {
+  if (respondIfMissingEnv(response, ['DATABASE_URL', 'SESSION_SECRET', 'GEMINI_API_KEY'])) {
+    return
+  }
+
   const session = parseSessionCookie(request.cookies[getSessionCookieName()])
 
   if (!session) {
@@ -151,8 +208,56 @@ app.post('/api/analyze', async (request, response) => {
   }
 })
 
+app.get('/api/analyses', async (request, response) => {
+  if (respondIfMissingEnv(response, ['DATABASE_URL', 'SESSION_SECRET'])) {
+    return
+  }
+
+  const session = parseSessionCookie(request.cookies[getSessionCookieName()])
+
+  if (!session) {
+    response.status(401).json({ message: '로그인 후 이용해 주세요.' })
+    return
+  }
+
+  response.json(await listAnalyses(session.userId))
+})
+
+app.get('/api/analyses/:analysisId', async (request, response) => {
+  if (respondIfMissingEnv(response, ['DATABASE_URL', 'SESSION_SECRET'])) {
+    return
+  }
+
+  const session = parseSessionCookie(request.cookies[getSessionCookieName()])
+
+  if (!session) {
+    response.status(401).json({ message: '로그인 후 이용해 주세요.' })
+    return
+  }
+
+  const detail = await getAnalysisDetail(session.userId, request.params.analysisId)
+
+  if (!detail) {
+    response.status(404).json({ message: '분석 이력을 찾을 수 없습니다.' })
+    return
+  }
+
+  response.json(detail)
+})
+
 async function start() {
-  await ensureSchema()
+  const missingDatabaseEnv = getMissingRequiredEnvKeys(['DATABASE_URL'])
+
+  if (!missingDatabaseEnv.length) {
+    try {
+      await ensureSchema()
+    } catch (error) {
+      console.error('Failed to initialize database schema.', error)
+    }
+  } else {
+    console.warn(`Skipping database initialization. Missing env: ${missingDatabaseEnv.join(', ')}`)
+  }
+
   app.listen(serverEnv.port, () => {
     console.log(`SoulArchive API listening on http://localhost:${serverEnv.port}`)
   })

@@ -1,12 +1,33 @@
 import { OAuth2Client } from 'google-auth-library'
-import { serverEnv } from './env'
+import { requireEnv } from './env'
 
-const googleClient = new OAuth2Client(serverEnv.googleClientId)
+let googleClient: OAuth2Client | null = null
+
+function getConfiguredGoogleAudiences() {
+  const audiences = [process.env.GOOGLE_CLIENT_ID?.trim(), process.env.VITE_GOOGLE_CLIENT_ID?.trim()].filter(
+    (value): value is string => Boolean(value),
+  )
+
+  if (audiences.length) {
+    return [...new Set(audiences)]
+  }
+
+  return [requireEnv('GOOGLE_CLIENT_ID')]
+}
+
+function getGoogleClient() {
+  if (!googleClient) {
+    googleClient = new OAuth2Client()
+  }
+
+  return googleClient
+}
 
 export async function verifyGoogleCredential(credential: string) {
-  const ticket = await googleClient.verifyIdToken({
+  const audiences = getConfiguredGoogleAudiences()
+  const ticket = await getGoogleClient().verifyIdToken({
     idToken: credential,
-    audience: serverEnv.googleClientId,
+    audience: audiences,
   })
 
   const payload = ticket.getPayload()

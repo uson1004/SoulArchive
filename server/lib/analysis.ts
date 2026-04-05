@@ -1,4 +1,4 @@
-import { serverEnv } from './env'
+import { requireEnv } from './env'
 import type { SoulAnalysisResult } from '../types'
 
 const GEMINI_ENDPOINT =
@@ -40,7 +40,7 @@ type AnalyzeRequest = {
 }
 
 export async function analyzeSoul(request: AnalyzeRequest): Promise<SoulAnalysisResult> {
-  const response = await fetch(`${GEMINI_ENDPOINT}?key=${serverEnv.geminiApiKey}`, {
+  const response = await fetch(`${GEMINI_ENDPOINT}?key=${requireEnv('GEMINI_API_KEY')}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

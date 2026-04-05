@@ -1,9 +1,28 @@
 import { randomUUID } from 'node:crypto'
 import { neon } from '@neondatabase/serverless'
-import { serverEnv } from './env'
-import type { OnboardingProfile, SessionPayload, SessionUser, SoulAnalysisResult } from '../types'
+import { requireEnv } from './env'
+import type {
+  AnalysisHistoryDetail,
+  AnalysisHistoryItem,
+  OnboardingProfile,
+  SessionPayload,
+  SessionUser,
+  SoulAnalysisResult,
+} from '../types'
 
-const sql = neon(serverEnv.databaseUrl)
+let sqlClient: ReturnType<typeof neon> | null = null
+
+function getSqlClient() {
+  if (!sqlClient) {
+    sqlClient = neon(requireEnv('DATABASE_URL'))
+  }
+
+  return sqlClient
+}
+
+function sql(strings: TemplateStringsArray, ...values: unknown[]) {
+  return getSqlClient()(strings, ...values)
+}
 
 export async function ensureSchema() {
   await sql`
@@ -44,11 +63,32 @@ export async function ensureSchema() {
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       certificate_id TEXT NOT NULL,
+      issue_date TEXT,
       soul_name TEXT NOT NULL,
+      soul_name_hanja TEXT,
+      occupation TEXT,
+      era TEXT,
       summary TEXT NOT NULL,
+      confidence_note TEXT,
+      visual_summary TEXT,
+      soul_archetype TEXT,
+      aura_color TEXT,
+      image_url TEXT,
+      result_json JSONB,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `
+
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS issue_date TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS soul_name_hanja TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS occupation TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS era TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS confidence_note TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS visual_summary TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS soul_archetype TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS aura_color TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS image_url TEXT`
+  await sql`ALTER TABLE soul_analyses ADD COLUMN IF NOT EXISTS result_json JSONB`
 }
 
 type UpsertGoogleUserInput = {
@@ -168,10 +208,88 @@ export async function releaseDailyAnalysis(userId: string) {
 }
 
 export async function storeAnalysis(userId: string, result: SoulAnalysisResult) {
+  const serialized = JSON.stringify(result)
+
   await sql`
-    INSERT INTO soul_analyses (id, user_id, certificate_id, soul_name, summary)
-    VALUES (${randomUUID()}, ${userId}, ${result.certificateId}, ${result.soulName}, ${result.summary})
+    INSERT INTO soul_analyses (
+      id,
+      user_id,
+      certificate_id,
+      issue_date,
+      soul_name,
+      soul_name_hanja,
+      occupation,
+      era,
+      summary,
+      confidence_note,
+      visual_summary,
+      soul_archetype,
+      aura_color,
+      image_url,
+      result_json
+    )
+    VALUES (
+      ${randomUUID()},
+      ${userId},
+      ${result.certificateId},
+      ${result.issueDate},
+      ${result.soulName},
+      ${result.soulNameHanja},
+      ${result.occupation},
+      ${result.era},
+      ${result.summary},
+      ${result.confidenceNote},
+      ${result.visualSummary},
+      ${result.soulArchetype},
+      ${result.auraColor},
+      ${result.imageUrl},
+      CAST(${serialized} AS JSONB)
+    )
   `
+}
+
+export async function listAnalyses(userId: string): Promise<AnalysisHistoryItem[]> {
+  return (await sql`
+    SELECT
+      id,
+      certificate_id AS "certificateId",
+      soul_name AS "soulName",
+      summary,
+      COALESCE(occupation, '') AS occupation,
+      COALESCE(era, '') AS era,
+      COALESCE(image_url, '') AS "imageUrl",
+      created_at AS "createdAt"
+    FROM soul_analyses
+    WHERE user_id = ${userId}
+    ORDER BY created_at DESC
+  `) as AnalysisHistoryItem[]
+}
+
+export async function getAnalysisDetail(
+  userId: string,
+  analysisId: string,
+): Promise<AnalysisHistoryDetail | null> {
+  const rows = (await sql`
+    SELECT
+      id,
+      created_at AS "createdAt",
+      result_json AS result
+    FROM soul_analyses
+    WHERE user_id = ${userId} AND id = ${analysisId}
+    LIMIT 1
+  `) as Array<{ id: string; createdAt: string; result: SoulAnalysisResult | null }>
+
+  const row = rows[0]
+
+  if (!row?.result) {
+    return null
+  }
+
+  return {
+    id: row.id,
+    createdAt: row.createdAt,
+    result: row.result,
+  }
 }
 
 export async function pingDatabase() {

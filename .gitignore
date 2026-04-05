@@ -12,6 +12,25 @@ logs/
 # Env
 .env
 .env.local
+.env.*
+!.env.example
+
+# Secrets / certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+secrets/
+
+# Local databases / dumps
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+
+# Personal documents
+*.docx
 
 # Dependency directories
 node_modules/
@@ -25,4 +44,3 @@ coverage/
 # Python cache
 __pycache__/
 *.pyc
-.env

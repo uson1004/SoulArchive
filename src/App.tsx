@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnalysisPage } from './pages/AnalysisPage'
+import { AnalysisHistoryPage } from './pages/AnalysisHistoryPage'
 import { AnalysisResultPage } from './pages/AnalysisResultPage'
 import { GoogleSignInButton } from './features/auth/components/GoogleSignInButton'
 import { useGoogleLoginMutation } from './features/auth/hooks/useGoogleLoginMutation'
@@ -46,7 +47,7 @@ const footerGroups = [
   { title: '데이터 정책', items: ['개인정보 처리방침', '이용약관', '일일 체험 제한 안내'] },
 ]
 
-type Page = 'landing' | 'onboarding' | 'upload' | 'analysis' | 'result'
+type Page = 'landing' | 'onboarding' | 'upload' | 'analysis' | 'result' | 'history'
 
 function App() {
   const sessionQuery = useSessionQuery()
@@ -145,6 +146,11 @@ function App() {
     setCurrentPage('result')
   }
 
+  const handleOpenHistoryDetail = (result: SoulAnalysisResult) => {
+    setAnalysisResult(result)
+    setCurrentPage('result')
+  }
+
   const handleRestart = () => {
     setCurrentPage('upload')
     setAnalysisResult(null)
@@ -221,6 +227,17 @@ function App() {
     )
   }
 
+  if (currentPage === 'history' && user) {
+    return (
+      <AnalysisHistoryPage
+        user={user}
+        remainingToday={usage.remainingToday}
+        onBack={() => setCurrentPage('landing')}
+        onOpenResult={handleOpenHistoryDetail}
+      />
+    )
+  }
+
   return (
     <div className="min-h-screen bg-[#f6f6f8] text-slate-900">
       <header className="sticky top-0 z-50 border-b border-slate-200/90 bg-white/80 backdrop-blur-md">
@@ -244,13 +261,22 @@ function App() {
             </nav>
 
             {user && onboarding ? (
-              <button
-                type="button"
-                onClick={() => setCurrentPage('upload')}
-                className="rounded-lg bg-[#1152d4] px-5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(17,82,212,0.65)] transition hover:bg-[#0f48b7]"
-              >
-                체험 계속하기
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage('history')}
+                  className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                >
+                  분석 이력
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage('upload')}
+                  className="rounded-lg bg-[#1152d4] px-5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(17,82,212,0.65)] transition hover:bg-[#0f48b7]"
+                >
+                  체험 계속하기
+                </button>
+              </div>
             ) : (
               <a
                 href="#auth-access"
@@ -260,10 +286,21 @@ function App() {
               </a>
             )}
 
-            <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
-              <span className={`size-2 rounded-full ${serviceStatusTone}`} />
-              {user ? `${usage.remainingToday}회 남음` : '로그인 후 체험 가능'}
-            </div>
+            {user ? (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-200"
+              >
+                <span className={`size-2 rounded-full ${serviceStatusTone}`} />
+                {usage.remainingToday}회 남음 · 로그아웃
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
+                <span className={`size-2 rounded-full ${serviceStatusTone}`} />
+                로그인 후 체험 가능
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -453,6 +490,15 @@ function App() {
                       >
                         {onboarding ? '업로드 화면으로 이동' : '온보딩 계속하기'}
                       </button>
+                      {onboarding ? (
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage('history')}
+                          className="rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                        >
+                          분석 이력 보기
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={handleLogout}

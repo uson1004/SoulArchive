@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { serverEnv } from './env'
+import { requireEnv, serverEnv } from './env'
 
 type SessionTokenPayload = {
   userId: string
@@ -56,10 +56,11 @@ export function parseSessionCookie(token: string | undefined) {
 export function getSessionCookieOptions() {
   return {
     httpOnly: true,
-    sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production',
+    sameSite: serverEnv.isProduction ? ('none' as const) : ('lax' as const),
+    secure: serverEnv.isProduction,
     maxAge: SESSION_TTL_MS,
     path: '/',
+    domain: serverEnv.cookieDomain,
   }
 }
 
@@ -68,7 +69,7 @@ export function getSessionCookieName() {
 }
 
 function sign(value: string) {
-  return createHmac('sha256', serverEnv.sessionSecret).update(value).digest('base64url')
+  return createHmac('sha256', requireEnv('SESSION_SECRET')).update(value).digest('base64url')
 }
 
 function encode(value: string) {
