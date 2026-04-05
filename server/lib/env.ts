@@ -1,6 +1,4 @@
-const requiredKeys = ['DATABASE_URL', 'GOOGLE_CLIENT_ID', 'GEMINI_API_KEY', 'SESSION_SECRET'] as const
-
-type RequiredKey = (typeof requiredKeys)[number]
+type RequiredKey = 'DATABASE_URL' | 'GOOGLE_CLIENT_ID' | 'GEMINI_API_KEY' | 'SESSION_SECRET'
 
 function readRequiredEnv(name: RequiredKey) {
   const value = process.env[name]?.trim()

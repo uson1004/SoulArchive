@@ -33,6 +33,10 @@ type PhotoUploadPageProps = {
   onStart?: () => void
   serviceStatusLabel?: string
   lastCheckedLabel?: string
+  userName?: string
+  remainingToday?: number
+  onLogout?: () => void
+  canStart?: boolean
 }
 
 export function PhotoUploadPage({
@@ -42,6 +46,10 @@ export function PhotoUploadPage({
   onStart,
   serviceStatusLabel = '상태 확인 중',
   lastCheckedLabel = '확인 중',
+  userName = '사용자',
+  remainingToday = 0,
+  onLogout,
+  canStart = true,
 }: PhotoUploadPageProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [isDragging, setIsDragging] = useState(false)
@@ -120,10 +128,20 @@ export function PhotoUploadPage({
                   className="size-9 rounded-full object-cover"
                 />
                 <div className="hidden sm:block">
-                  <p className="text-sm font-bold tracking-[-0.03em] text-slate-900">관리자</p>
-                  <p className="text-xs text-slate-500">전생관리국 요원</p>
+                  <p className="text-sm font-bold tracking-[-0.03em] text-slate-900">{userName}</p>
+                  <p className="text-xs text-slate-500">오늘 남은 체험 {remainingToday}회</p>
                 </div>
               </div>
+
+              {onLogout ? (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                >
+                  로그아웃
+                </button>
+              ) : null}
             </div>
           </div>
         </header>
@@ -303,7 +321,7 @@ export function PhotoUploadPage({
                 <button
                   type="button"
                   onClick={onStart}
-                  disabled={!selectedFile}
+                  disabled={!selectedFile || !canStart}
                   className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#1152d4] px-8 text-lg font-bold tracking-[-0.04em] text-white shadow-[0_10px_20px_-8px_rgba(17,82,212,0.45)] transition hover:bg-[#0f48b7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1152d4] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
                 >
                   <ScanIcon />
@@ -312,6 +330,10 @@ export function PhotoUploadPage({
                 {!selectedFile ? (
                   <p className="mt-3 text-center text-sm text-slate-500">
                     분석을 시작하려면 먼저 사진을 업로드해 주세요.
+                  </p>
+                ) : !canStart ? (
+                  <p className="mt-3 text-center text-sm text-rose-600">
+                    오늘 전생 체험 3회를 모두 사용했습니다. 내일 다시 시도해 주세요.
                   </p>
                 ) : null}
               </div>

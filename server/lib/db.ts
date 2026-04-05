@@ -71,7 +71,13 @@ export async function upsertGoogleUser(input: UpsertGoogleUserInput): Promise<Se
     RETURNING id, email, name, avatar_url AS "avatarUrl"
   `) as SessionUser[]
 
-  return rows[0]
+  const user = rows[0]
+
+  if (!user) {
+    throw new Error('Failed to upsert Google user.')
+  }
+
+  return user
 }
 
 export async function getSessionData(userId: string): Promise<SessionPayload> {

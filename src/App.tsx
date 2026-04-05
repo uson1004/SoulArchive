@@ -1,56 +1,69 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnalysisPage } from './pages/AnalysisPage'
 import { AnalysisResultPage } from './pages/AnalysisResultPage'
-import type { SoulAnalysisResult } from './features/analysis/model/types'
+import { GoogleSignInButton } from './features/auth/components/GoogleSignInButton'
+import { useGoogleLoginMutation } from './features/auth/hooks/useGoogleLoginMutation'
+import { useLogoutMutation } from './features/auth/hooks/useLogoutMutation'
+import { useSessionQuery } from './features/auth/hooks/useSessionQuery'
 import { useHealthQuery } from './features/health/hooks/useHealthQuery'
+import type { SoulAnalysisResult } from './features/analysis/model/types'
+import { OnboardingPage } from './pages/OnboardingPage'
 import { PhotoUploadPage } from './pages/PhotoUploadPage'
 
 const navItems = [
   { label: '서비스 안내', href: '#민원안내' },
   { label: '조회 절차', href: '#조회절차' },
+  { label: '체험 시작', href: '#auth-access' },
   { label: '기관 소개', href: '#기관소개' },
 ]
 
 const featureCards = [
   {
     icon: '⌁',
-    title: '전생 기록 열람',
-    description:
-      '암호화된 영혼 데이터를 기반으로 과거의 생애 기록을 안전하게 열람하세요.',
+    title: '구글 로그인 기반 체험',
+    description: '로그인한 사용자 기준으로 전생 체험 이력과 일일 제한이 안전하게 관리됩니다.',
   },
   {
     icon: '↗',
-    title: '환생 경로 추적',
-    description:
-      '현재 생으로 이어지는 환생의 여정과 인과관계를 체계적으로 분석합니다.',
+    title: 'Neon 실데이터 연결',
+    description: '온보딩 정보, 사용자 계정, 일일 체험 횟수가 실제 PostgreSQL 데이터로 저장됩니다.',
   },
   {
     icon: '⌘',
-    title: '영혼 업적 증명',
-    description:
-      '과거 생에서 쌓은 선행과 업적을 공식 문서로 발급받으실 수 있습니다.',
+    title: 'AI 증명서 발급',
+    description: '온보딩 완료 후 사진 업로드와 분석을 거쳐 전생 증명서를 발급받을 수 있습니다.',
   },
 ]
 
 const stats = [
-  { label: '누적 조회 건수', value: '12,540,231', change: '+5.2%' },
-  { label: '보관 중인 영혼 데이터', value: '4.5억+', change: '+0.1%' },
-  { label: '오늘의 환생 처리량', value: '8,421', change: '+12%' },
+  { label: '1일 체험 한도', value: '3회', change: '계정 기준' },
+  { label: '인증 방식', value: 'Google', change: '실로그인' },
+  { label: '데이터 저장소', value: 'Neon', change: 'PostgreSQL' },
 ]
 
 const footerGroups = [
-  { title: '이용안내', items: ['자주 묻는 질문', '온라인 민원', '증명서 발급'] },
-  { title: '법적고지', items: ['개인정보 처리방침', '이용약관', '영혼데이터 보안'] },
+  { title: '이용안내', items: ['구글 로그인 안내', '온보딩 정책', '증명서 발급'] },
+  { title: '데이터 정책', items: ['개인정보 처리방침', '이용약관', '일일 체험 제한 안내'] },
 ]
 
+type Page = 'landing' | 'onboarding' | 'upload' | 'analysis' | 'result'
+
 function App() {
+  const sessionQuery = useSessionQuery()
+  const googleLoginMutation = useGoogleLoginMutation()
+  const logoutMutation = useLogoutMutation()
   const healthQuery = useHealthQuery()
-  const [currentPage, setCurrentPage] = useState<'landing' | 'upload' | 'analysis' | 'result'>(
-    'landing',
-  )
+
+  const [currentPage, setCurrentPage] = useState<Page>('landing')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null)
   const [analysisResult, setAnalysisResult] = useState<SoulAnalysisResult | null>(null)
+
+  const session = sessionQuery.data
+  const user = session?.user ?? null
+  const onboarding = session?.onboarding ?? null
+  const usage = session?.usage ?? { limit: 3, usedToday: 0, remainingToday: 3 }
+  const canExperience = Boolean(user && onboarding)
 
   useEffect(() => {
     if (!selectedFile) {
@@ -66,13 +79,59 @@ function App() {
     }
   }, [selectedFile])
 
+  useEffect(() => {
+    if (!user && currentPage !== 'landing') {
+      setCurrentPage('landing')
+      setSelectedFile(null)
+      setAnalysisResult(null)
+      return
+    }
+
+    if (user && !onboarding && currentPage !== 'landing' && currentPage !== 'onboarding') {
+      setCurrentPage('onboarding')
+    }
+  }, [currentPage, onboarding, user])
+
+  const serviceStatusLabel =
+    healthQuery.data?.status === 'ok'
+      ? '정상 운영 중'
+      : healthQuery.data?.status === 'degraded'
+        ? '제한 운영 중'
+        : '상태 확인 중'
+
+  const serviceStatusTone =
+    healthQuery.data?.status === 'ok'
+      ? 'bg-emerald-500'
+      : healthQuery.data?.status === 'degraded'
+        ? 'bg-amber-500'
+        : 'bg-slate-400'
+
+  const lastCheckedLabel = healthQuery.data?.timestamp
+    ? new Date(healthQuery.data.timestamp).toLocaleTimeString('ko-KR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '확인 중'
+
+  const primaryCta = useMemo(() => {
+    if (!user) {
+      return { label: '구글 로그인으로 시작하기', href: '#auth-access' }
+    }
+
+    if (!onboarding) {
+      return { label: '온보딩 계속하기', action: () => setCurrentPage('onboarding') }
+    }
+
+    return { label: '영혼 기록 조회하기', action: () => setCurrentPage('upload') }
+  }, [onboarding, user])
+
   const handleFileSelect = (file: File | null) => {
     setSelectedFile(file)
     setAnalysisResult(null)
   }
 
   const handleStartAnalysis = () => {
-    if (!selectedFile) {
+    if (!selectedFile || !canExperience || usage.remainingToday <= 0) {
       return
     }
 
@@ -82,6 +141,7 @@ function App() {
 
   const handleAnalysisSuccess = (result: SoulAnalysisResult) => {
     setAnalysisResult(result)
+    void sessionQuery.refetch()
     setCurrentPage('result')
   }
 
@@ -90,21 +150,40 @@ function App() {
     setAnalysisResult(null)
   }
 
-  const serviceStatusLabel = healthQuery.data?.status === 'ok' ? '정상 운영 중' : '상태 확인 중'
-  const serviceStatusTone =
-    healthQuery.data?.status === 'ok'
-      ? 'bg-emerald-500'
-      : healthQuery.isError
-        ? 'bg-amber-500'
-        : 'bg-slate-400'
-  const lastCheckedLabel = healthQuery.data?.timestamp
-    ? new Date(healthQuery.data.timestamp).toLocaleTimeString('ko-KR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : '확인 중'
+  const handleGoogleCredential = (credential: string) => {
+    googleLoginMutation.mutate(credential, {
+      onSuccess: (nextSession) => {
+        if (nextSession.onboarding) {
+          setCurrentPage('upload')
+          return
+        }
 
-  if (currentPage === 'upload') {
+        setCurrentPage('onboarding')
+      },
+    })
+  }
+
+  const handleLogout = () => {
+    logoutMutation.mutate(undefined, {
+      onSuccess: () => {
+        setCurrentPage('landing')
+        setSelectedFile(null)
+        setAnalysisResult(null)
+      },
+    })
+  }
+
+  if (currentPage === 'onboarding' && user) {
+    return (
+      <OnboardingPage
+        user={user}
+        onBack={() => setCurrentPage('landing')}
+        onComplete={() => setCurrentPage('upload')}
+      />
+    )
+  }
+
+  if (currentPage === 'upload' && canExperience) {
     return (
       <PhotoUploadPage
         onBack={() => setCurrentPage('landing')}
@@ -113,11 +192,15 @@ function App() {
         onStart={handleStartAnalysis}
         serviceStatusLabel={serviceStatusLabel}
         lastCheckedLabel={lastCheckedLabel}
+        userName={onboarding?.displayName ?? user?.name ?? '사용자'}
+        remainingToday={usage.remainingToday}
+        onLogout={handleLogout}
+        canStart={usage.remainingToday > 0}
       />
     )
   }
 
-  if (currentPage === 'analysis') {
+  if (currentPage === 'analysis' && canExperience) {
     return (
       <AnalysisPage
         file={selectedFile}
@@ -128,7 +211,7 @@ function App() {
     )
   }
 
-  if (currentPage === 'result' && analysisResult) {
+  if (currentPage === 'result' && analysisResult && canExperience) {
     return (
       <AnalysisResultPage
         result={analysisResult}
@@ -159,16 +242,27 @@ function App() {
                 </a>
               ))}
             </nav>
-            <button
-              type="button"
-              onClick={() => setCurrentPage('upload')}
-              className="rounded-lg bg-[#1152d4] px-5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(17,82,212,0.65)] transition hover:bg-[#0f48b7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1152d4]"
-            >
-              사진으로 바로 조회
-            </button>
+
+            {user && onboarding ? (
+              <button
+                type="button"
+                onClick={() => setCurrentPage('upload')}
+                className="rounded-lg bg-[#1152d4] px-5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(17,82,212,0.65)] transition hover:bg-[#0f48b7]"
+              >
+                체험 계속하기
+              </button>
+            ) : (
+              <a
+                href="#auth-access"
+                className="rounded-lg bg-[#1152d4] px-5 py-2 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(17,82,212,0.65)] transition hover:bg-[#0f48b7]"
+              >
+                구글 로그인
+              </a>
+            )}
+
             <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
               <span className={`size-2 rounded-full ${serviceStatusTone}`} />
-              비회원 체험 가능
+              {user ? `${usage.remainingToday}회 남음` : '로그인 후 체험 가능'}
             </div>
           </div>
         </div>
@@ -187,45 +281,56 @@ function App() {
               <span className="text-[#1152d4]">잊혀진 기록</span>을 찾아서
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-8 tracking-[-0.02em] text-slate-600">
-              대한민국 전생기록 보관소에서 당신의 전생을 확인하세요. 현대적인 데이터
-              아카이빙 기술로 당신의 과거를 안전하게 복원합니다.
+              구글 로그인과 Neon 실데이터 저장을 연결해 실제 사용자별 전생 체험 흐름을 만들었습니다.
+              로그인 후 온보딩을 완료하면 하루 최대 3회까지 전생 증명서를 발급받을 수 있습니다.
             </p>
+
             <div className="mt-8 grid gap-3 sm:max-w-xl sm:grid-cols-2">
               <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">
-                  현재 서비스 상태
-                </p>
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">현재 서비스 상태</p>
                 <div className="mt-3 flex items-center gap-3">
                   <span className={`size-3 rounded-full ${serviceStatusTone}`} />
-                  <strong className="text-base tracking-[-0.03em] text-slate-900">
-                    {serviceStatusLabel}
-                  </strong>
+                  <strong className="text-base tracking-[-0.03em] text-slate-900">{serviceStatusLabel}</strong>
                 </div>
                 <p className="mt-2 text-sm text-slate-500">마지막 확인 {lastCheckedLabel}</p>
               </div>
+
               <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">
-                  이용 절차
-                </p>
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">현재 체험 상태</p>
                 <p className="mt-3 text-base font-semibold tracking-[-0.03em] text-slate-900">
-                  사진 업로드 → AI 분석 → 증명서 발급
+                  {user ? `${usage.remainingToday} / ${usage.limit}회 남음` : '로그인 필요'}
                 </p>
                 <p className="mt-2 text-sm text-slate-500">
-                  별도 로그인 없이 바로 체험할 수 있습니다.
+                  {user
+                    ? onboarding
+                      ? `${onboarding.displayName} 님 계정으로 관리됩니다.`
+                      : '온보딩을 완료하면 체험을 시작할 수 있습니다.'
+                    : '구글 로그인 후 실제 데이터로 체험할 수 있습니다.'}
                 </p>
               </div>
             </div>
+
             <div className="mt-8 flex flex-col gap-4 sm:flex-row">
-              <button
-                type="button"
-                onClick={() => setCurrentPage('upload')}
-                className="rounded-xl bg-[#1152d4] px-8 py-4 text-base font-semibold text-white shadow-[0_20px_30px_-18px_rgba(17,82,212,0.85)] transition hover:bg-[#0f48b7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1152d4]"
-              >
-                영혼 기록 조회하기
-              </button>
+              {'action' in primaryCta ? (
+                <button
+                  type="button"
+                  onClick={primaryCta.action}
+                  className="rounded-xl bg-[#1152d4] px-8 py-4 text-base font-semibold text-white shadow-[0_20px_30px_-18px_rgba(17,82,212,0.85)] transition hover:bg-[#0f48b7]"
+                >
+                  {primaryCta.label}
+                </button>
+              ) : (
+                <a
+                  href={primaryCta.href}
+                  className="rounded-xl bg-[#1152d4] px-8 py-4 text-center text-base font-semibold text-white shadow-[0_20px_30px_-18px_rgba(17,82,212,0.85)] transition hover:bg-[#0f48b7]"
+                >
+                  {primaryCta.label}
+                </a>
+              )}
+
               <a
                 href="#민원안내"
-                className="rounded-xl border-2 border-slate-200 bg-white px-8 py-[14px] text-center text-base font-medium text-slate-700 transition hover:border-slate-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-300"
+                className="rounded-xl border-2 border-slate-200 bg-white px-8 py-[14px] text-center text-base font-medium text-slate-700 transition hover:border-slate-300"
               >
                 서비스 안내
               </a>
@@ -241,8 +346,6 @@ function App() {
                   <div className="absolute inset-0 opacity-50 [background-image:linear-gradient(rgba(255,255,255,0.12)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.12)_1px,transparent_1px)] [background-size:28px_28px]" />
                   <div className="absolute left-8 top-8 h-28 w-28 rounded-full border border-white/35 bg-white/10 blur-[2px]" />
                   <div className="absolute right-12 top-12 h-40 w-40 rounded-full border border-white/20 bg-[#93c5fd]/20 blur-xl" />
-                  <div className="absolute inset-x-10 top-1/2 h-px -translate-y-1/2 bg-gradient-to-r from-transparent via-white/60 to-transparent" />
-                  <div className="absolute inset-y-10 left-1/2 w-px -translate-x-1/2 bg-gradient-to-b from-transparent via-white/40 to-transparent" />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-slate-900/10 to-transparent" />
                   <div className="absolute bottom-0 flex items-end gap-4 p-6 text-white md:p-8">
                     <div className="grid size-11 place-items-center rounded-full border border-white/20 bg-white/10 backdrop-blur">
@@ -251,12 +354,8 @@ function App() {
                       </svg>
                     </div>
                     <div>
-                      <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-white/80">
-                        System Status
-                      </p>
-                      <p className="mt-1 text-sm tracking-[-0.02em]">
-                        영혼 데이터베이스 실시간 동기화 중...
-                      </p>
+                      <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-white/80">System Status</p>
+                      <p className="mt-1 text-sm tracking-[-0.02em]">Google 로그인 · Neon 데이터베이스 · AI 증명서 발급 연동 완료</p>
                     </div>
                   </div>
                 </div>
@@ -268,30 +367,20 @@ function App() {
         <section id="민원안내" className="border-y border-slate-200 bg-white">
           <div className="mx-auto max-w-7xl px-5 py-24 lg:px-10 xl:px-16">
             <div className="max-w-3xl">
-              <h2 className="text-3xl font-semibold tracking-[-0.05em] text-slate-900">
-                주요 서비스 안내
-              </h2>
+              <h2 className="text-3xl font-semibold tracking-[-0.05em] text-slate-900">주요 서비스 안내</h2>
               <p className="mt-4 text-lg leading-8 tracking-[-0.02em] text-slate-600">
-                전생관리국은 국민의 알 권리를 위해 투명하고 현대적인 전생 정보 공개
-                서비스를 제공합니다.
+                로그인, 온보딩, 사용량 제한, AI 분석이 하나의 흐름으로 이어지도록 정리했습니다.
               </p>
             </div>
 
             <div className="mt-12 grid gap-6 lg:grid-cols-3">
               {featureCards.map((feature) => (
-                <article
-                  key={feature.title}
-                  className="rounded-2xl border border-slate-200 bg-[#f6f6f8] p-8"
-                >
+                <article key={feature.title} className="rounded-2xl border border-slate-200 bg-[#f6f6f8] p-8">
                   <div className="grid size-12 place-items-center rounded-xl bg-[#1152d4]/10 text-xl text-[#1152d4]">
                     {feature.icon}
                   </div>
-                  <h3 className="mt-6 text-xl font-semibold tracking-[-0.05em] text-slate-900">
-                    {feature.title}
-                  </h3>
-                  <p className="mt-3 text-sm leading-6 tracking-[-0.02em] text-slate-600">
-                    {feature.description}
-                  </p>
+                  <h3 className="mt-6 text-xl font-semibold tracking-[-0.05em] text-slate-900">{feature.title}</h3>
+                  <p className="mt-3 text-sm leading-6 tracking-[-0.02em] text-slate-600">{feature.description}</p>
                 </article>
               ))}
             </div>
@@ -299,45 +388,24 @@ function App() {
             <div id="조회절차" className="mt-16 rounded-[2rem] border border-slate-200 bg-[#f6f6f8] p-6 sm:p-8">
               <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
                 <div>
-                  <h3 className="text-2xl font-semibold tracking-[-0.05em] text-slate-900">
-                    조회 절차
-                  </h3>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">
-                    첫 방문자도 막히지 않도록 필요한 단계만 남겼습니다.
-                  </p>
+                  <h3 className="text-2xl font-semibold tracking-[-0.05em] text-slate-900">조회 절차</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">실로그인과 데이터 저장이 들어간 현재 흐름입니다.</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPage('upload')}
-                  className="rounded-xl bg-[#1152d4] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#0f48b7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1152d4]"
-                >
-                  바로 업로드 시작
-                </button>
+                <a href="#auth-access" className="rounded-xl bg-[#1152d4] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#0f48b7]">
+                  체험 시작 영역으로 이동
+                </a>
               </div>
 
-              <div className="mt-8 grid gap-4 md:grid-cols-3">
+              <div className="mt-8 grid gap-4 md:grid-cols-4">
                 {[
-                  {
-                    step: '01',
-                    title: '사진 업로드',
-                    description: '정면 사진을 선택하면 분석 대상과 메타데이터를 바로 확인합니다.',
-                  },
-                  {
-                    step: '02',
-                    title: 'AI 분석 진행',
-                    description: 'Gemini 엔진이 시각 정보와 전생 기록 후보를 정리합니다.',
-                  },
-                  {
-                    step: '03',
-                    title: '증명서 확인',
-                    description: '관찰 기록과 해석 메모가 담긴 전생 증명서를 확인하고 인쇄합니다.',
-                  },
+                  { step: '01', title: '구글 로그인', description: 'Google Identity Services로 실제 계정 인증을 진행합니다.' },
+                  { step: '02', title: '온보딩 저장', description: 'Neon DB에 표시 이름과 분석 선호 정보를 저장합니다.' },
+                  { step: '03', title: '사진 업로드', description: '분석할 사진과 메타데이터를 확인한 뒤 체험을 시작합니다.' },
+                  { step: '04', title: 'AI 분석', description: '서버가 사용량을 차감하고 Gemini 분석 후 결과를 반환합니다.' },
                 ].map((item) => (
                   <article key={item.step} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                     <p className="text-sm font-bold tracking-[0.2em] text-[#1152d4]">{item.step}</p>
-                    <h4 className="mt-4 text-xl font-semibold tracking-[-0.04em] text-slate-900">
-                      {item.title}
-                    </h4>
+                    <h4 className="mt-4 text-xl font-semibold tracking-[-0.04em] text-slate-900">{item.title}</h4>
                     <p className="mt-3 text-sm leading-6 text-slate-600">{item.description}</p>
                   </article>
                 ))}
@@ -346,55 +414,98 @@ function App() {
           </div>
         </section>
 
-        <section id="기록조회" className="mx-auto max-w-7xl px-5 py-24 lg:px-10 xl:px-16">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <h2 className="text-[1.75rem] font-semibold tracking-[-0.05em] text-slate-900">
-              실시간 서비스 현황
-            </h2>
-            <div className="inline-flex items-center gap-2 text-sm text-[#1152d4]">
-              <span className="relative flex size-3">
-                <span className="absolute inset-0 animate-ping rounded-full bg-[#1152d4] opacity-30" />
-                <span className="relative size-3 rounded-full bg-[#1152d4]" />
-              </span>
-              실시간 업데이트 중
-            </div>
-          </div>
+        <section id="auth-access" className="mx-auto max-w-7xl px-5 py-24 lg:px-10 xl:px-16">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
+            <section className="rounded-[2rem] border border-slate-200 bg-white p-8 shadow-sm">
+              <p className="text-sm font-bold uppercase tracking-[0.2em] text-[#1152d4]">체험 시작</p>
+              <h2 className="mt-4 text-3xl font-semibold tracking-[-0.05em] text-slate-900">로그인 후 실제 데이터로 전생 체험</h2>
+              <p className="mt-4 max-w-2xl text-base leading-7 text-slate-600">
+                구글 로그인으로 계정을 확인하고, Neon 데이터베이스에 온보딩 정보와 일일 체험 횟수를 저장합니다.
+              </p>
 
-          <div className="mt-10 grid gap-6 lg:grid-cols-3">
+              <div className="mt-8 rounded-2xl border border-slate-200 bg-[#f6f6f8] p-6">
+                {sessionQuery.isLoading ? (
+                  <p className="text-sm text-slate-600">세션을 확인하고 있습니다...</p>
+                ) : user ? (
+                  <div className="space-y-4">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{user.name} 님으로 로그인됨</p>
+                      <p className="mt-1 text-sm text-slate-500">{user.email}</p>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                      <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">현재 상태</p>
+                      <p className="mt-3 text-lg font-semibold tracking-[-0.03em] text-slate-900">
+                        {onboarding ? '체험 준비 완료' : '온보딩 필요'}
+                      </p>
+                      <p className="mt-2 text-sm text-slate-600">
+                        {onboarding
+                          ? `${onboarding.displayName} 님 기준 오늘 ${usage.usedToday}회 사용 / ${usage.remainingToday}회 남음`
+                          : '온보딩을 마치면 체험 가능 횟수와 사용자 기준이 활성화됩니다.'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPage(onboarding ? 'upload' : 'onboarding')}
+                        className="rounded-xl bg-[#1152d4] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#0f48b7]"
+                      >
+                        {onboarding ? '업로드 화면으로 이동' : '온보딩 계속하기'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                      >
+                        로그아웃
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">구글 계정으로 로그인</p>
+                      <p className="mt-1 text-sm text-slate-500">로그인 후 온보딩을 완료하면 하루 최대 3회까지 체험할 수 있습니다.</p>
+                    </div>
+
+                    <GoogleSignInButton onCredential={handleGoogleCredential} />
+
+                    {googleLoginMutation.isError ? (
+                      <p className="text-sm text-rose-600">
+                        {googleLoginMutation.error instanceof Error
+                          ? googleLoginMutation.error.message
+                          : '구글 로그인에 실패했습니다.'}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="rounded-[2rem] bg-[linear-gradient(160deg,#1152d4_0%,#312e81_100%)] p-8 text-white shadow-sm">
+              <h3 className="text-xl font-semibold tracking-[-0.04em]">실제 연결 상태</h3>
+              <div className="mt-6 space-y-4">
+                <StatusItem title="Google Login" value={user ? '연결됨' : '대기 중'} />
+                <StatusItem title="Neon Database" value="연결 준비 완료" />
+                <StatusItem title="Daily Limit" value={`${usage.limit}회 / 계정`} />
+                <StatusItem title="Onboarding" value={onboarding ? '완료됨' : '미완료'} />
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-7xl px-5 py-6 lg:px-10 xl:px-16">
+          <div className="grid gap-6 lg:grid-cols-3">
             {stats.map((stat) => (
-              <article
-                key={stat.label}
-                className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm"
-              >
+              <article key={stat.label} className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
                 <p className="text-sm uppercase tracking-[0.08em] text-slate-500">{stat.label}</p>
                 <div className="mt-4 flex items-end justify-between gap-4">
-                  <strong className="text-4xl font-semibold tracking-[-0.04em] text-slate-900">
-                    {stat.value}
-                  </strong>
-                  <span className="text-sm font-bold text-emerald-600">{stat.change}</span>
+                  <strong className="text-4xl font-semibold tracking-[-0.04em] text-slate-900">{stat.value}</strong>
+                  <span className="text-sm font-bold text-[#1152d4]">{stat.change}</span>
                 </div>
               </article>
             ))}
-          </div>
-
-          <div className="mt-14 overflow-hidden rounded-[2rem] bg-[#1152d4]">
-            <div className="bg-[linear-gradient(158deg,#1152d4_0%,#4338ca_50%,#312e81_100%)] px-6 py-16 text-center md:px-12">
-              <h2 className="text-4xl font-semibold leading-tight tracking-[-0.06em] text-white md:text-5xl">
-                지금 바로 당신의
-                <br />
-                과거를 확인해보세요
-              </h2>
-              <p className="mx-auto mt-4 max-w-2xl text-lg tracking-[-0.02em] text-indigo-100/90">
-                개인정보 보호법에 따라 본인 인증 후 안전하게 조회하실 수 있습니다.
-              </p>
-              <button
-                type="button"
-                onClick={() => setCurrentPage('upload')}
-                className="mt-8 rounded-xl bg-white px-8 py-4 text-base font-medium text-[#1152d4] shadow-[0_20px_25px_-8px_rgba(0,0,0,0.18)] transition hover:bg-slate-50"
-              >
-                사진 업로드로 바로 시작
-              </button>
-            </div>
           </div>
         </section>
       </main>
@@ -437,21 +548,23 @@ function App() {
               </div>
             </div>
           </div>
-
-          <div className="mt-12 flex flex-col gap-6 border-t border-slate-100 pt-8 text-xs text-slate-400 md:flex-row md:items-center md:justify-between">
-            <p>© 2024 Bureau of Pre-existence. Republic of Korea. All rights reserved.</p>
-            <div className="flex items-center gap-5 text-slate-400">
-              <svg viewBox="0 0 24 24" className="size-5 fill-current" aria-hidden="true">
-                <path d="M18.9 2H5.1A3.1 3.1 0 0 0 2 5.1v13.8A3.1 3.1 0 0 0 5.1 22h13.8a3.1 3.1 0 0 0 3.1-3.1V5.1A3.1 3.1 0 0 0 18.9 2ZM8 19H5V9h3v10Zm-1.5-11.3a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4ZM19 19h-3v-4.8c0-1.2-.4-2-1.4-2s-1.6.7-1.8 1.4c-.1.2-.1.5-.1.8V19H9.8s.1-8.2 0-9h2.9v1.3c.4-.6 1.2-1.5 2.9-1.5 2.1 0 3.4 1.4 3.4 4.4V19Z" />
-              </svg>
-              <svg viewBox="0 0 24 24" className="size-5 fill-current" aria-hidden="true">
-                <path d="M13.5 10.6 20 3h-1.5l-5.7 6.6L8.2 3H3l6.8 9.8L3 21h1.5l6-6.9 4.8 6.9h5.2l-7-10.4Zm-2.2 2.5-.7-1L5.1 4.4h2.4l4.4 6.3.7 1 5.8 8.3H16l-4.7-6.9Z" />
-              </svg>
-            </div>
-          </div>
         </div>
       </footer>
     </div>
+  )
+}
+
+type StatusItemProps = {
+  title: string
+  value: string
+}
+
+function StatusItem({ title, value }: StatusItemProps) {
+  return (
+    <article className="rounded-2xl border border-white/10 bg-white/5 px-5 py-4 backdrop-blur-sm">
+      <p className="text-xs uppercase tracking-[0.18em] text-white/60">{title}</p>
+      <p className="mt-2 text-lg font-semibold tracking-[-0.03em] text-white">{value}</p>
+    </article>
   )
 }
 
