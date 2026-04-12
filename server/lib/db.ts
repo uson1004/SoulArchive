@@ -184,29 +184,6 @@ export async function saveOnboarding(
   return getSessionData(userId)
 }
 
-export async function reserveDailyAnalysis(userId: string) {
-  const rows = (await sql`
-    INSERT INTO daily_usage (user_id, usage_date, analysis_count)
-    VALUES (${userId}, CURRENT_DATE, 1)
-    ON CONFLICT (user_id, usage_date)
-    DO UPDATE SET
-      analysis_count = daily_usage.analysis_count + 1,
-      updated_at = NOW()
-    WHERE daily_usage.analysis_count < 3
-    RETURNING analysis_count AS "analysisCount"
-  `) as Array<{ analysisCount: number }>
-
-  return rows[0]?.analysisCount ?? null
-}
-
-export async function releaseDailyAnalysis(userId: string) {
-  await sql`
-    UPDATE daily_usage
-    SET analysis_count = GREATEST(analysis_count - 1, 0), updated_at = NOW()
-    WHERE user_id = ${userId} AND usage_date = CURRENT_DATE
-  `
-}
-
 export async function storeAnalysis(userId: string, result: SoulAnalysisResult) {
   const serialized = JSON.stringify(result)
 
@@ -246,6 +223,60 @@ export async function storeAnalysis(userId: string, result: SoulAnalysisResult) 
       CAST(${serialized} AS JSONB)
     )
   `
+}
+
+export async function storeAnalysisWithDailyUsage(userId: string, result: SoulAnalysisResult) {
+  const serialized = JSON.stringify(result)
+
+  const rows = (await sql`
+    WITH usage_update AS (
+      INSERT INTO daily_usage (user_id, usage_date, analysis_count)
+      VALUES (${userId}, CURRENT_DATE, 1)
+      ON CONFLICT (user_id, usage_date)
+      DO UPDATE SET
+        analysis_count = daily_usage.analysis_count + 1,
+        updated_at = NOW()
+      WHERE daily_usage.analysis_count < 3
+      RETURNING user_id
+    )
+    INSERT INTO soul_analyses (
+      id,
+      user_id,
+      certificate_id,
+      issue_date,
+      soul_name,
+      soul_name_hanja,
+      occupation,
+      era,
+      summary,
+      confidence_note,
+      visual_summary,
+      soul_archetype,
+      aura_color,
+      image_url,
+      result_json
+    )
+    SELECT
+      ${randomUUID()},
+      ${userId},
+      ${result.certificateId},
+      ${result.issueDate},
+      ${result.soulName},
+      ${result.soulNameHanja},
+      ${result.occupation},
+      ${result.era},
+      ${result.summary},
+      ${result.confidenceNote},
+      ${result.visualSummary},
+      ${result.soulArchetype},
+      ${result.auraColor},
+      ${result.imageUrl},
+      CAST(${serialized} AS JSONB)
+    FROM usage_update
+    RETURNING id
+  `) as Array<{ id: string }>
+
+  return rows[0]?.id ?? null
 }
 
 export async function listAnalyses(userId: string): Promise<AnalysisHistoryItem[]> {

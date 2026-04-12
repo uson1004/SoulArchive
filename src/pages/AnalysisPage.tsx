@@ -7,6 +7,7 @@ type AnalysisPageProps = {
   imageUrl: string | null
   onBack?: () => void
   onSuccess?: (result: SoulAnalysisResult) => void
+  onError?: (error: Error) => void
 }
 
 const statusMessages = [
@@ -15,7 +16,7 @@ const statusMessages = [
   '전생 증명서에 필요한 이름, 업적, 영혼 특질을 작성 중입니다.',
 ]
 
-export function AnalysisPage({ file, imageUrl, onBack, onSuccess }: AnalysisPageProps) {
+export function AnalysisPage({ file, imageUrl, onBack, onSuccess, onError }: AnalysisPageProps) {
   const analysisMutation = useAnalyzeSoulMutation()
   const [progress, setProgress] = useState(8)
 
@@ -28,9 +29,10 @@ export function AnalysisPage({ file, imageUrl, onBack, onSuccess }: AnalysisPage
       { file, imageUrl },
       {
         onSuccess,
+        onError,
       },
     )
-  }, [analysisMutation, file, imageUrl, onSuccess])
+  }, [analysisMutation, file, imageUrl, onError, onSuccess])
 
   useEffect(() => {
     if (analysisMutation.isError) {
@@ -67,7 +69,7 @@ export function AnalysisPage({ file, imageUrl, onBack, onSuccess }: AnalysisPage
     }
 
     setProgress(12)
-    analysisMutation.mutate({ file, imageUrl }, { onSuccess })
+    analysisMutation.mutate({ file, imageUrl }, { onSuccess, onError })
   }
 
   const statusLabel = useMemo(() => {

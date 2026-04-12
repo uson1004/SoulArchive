@@ -8,10 +8,8 @@ import {
   getSessionData,
   listAnalyses,
   pingDatabase,
-  releaseDailyAnalysis,
-  reserveDailyAnalysis,
   saveOnboarding,
-  storeAnalysis,
+  storeAnalysisWithDailyUsage,
   upsertGoogleUser,
 } from './lib/db'
 import { verifyGoogleCredential } from './lib/google'
@@ -25,6 +23,25 @@ import {
 
 const app = express()
 
+const localDevHostnames = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+function isAllowedOrigin(origin: string) {
+  if (serverEnv.corsOrigins.includes(origin)) {
+    return true
+  }
+
+  if (serverEnv.isProduction) {
+    return false
+  }
+
+  try {
+    const url = new URL(origin)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && localDevHostnames.has(url.hostname)
+  } catch {
+    return false
+  }
+}
+
 if (serverEnv.trustProxy) {
   app.set('trust proxy', 1)
 }
@@ -32,7 +49,7 @@ if (serverEnv.trustProxy) {
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || serverEnv.corsOrigins.includes(origin)) {
+      if (!origin || isAllowedOrigin(origin)) {
         callback(null, true)
         return
       }
@@ -180,6 +197,11 @@ app.post('/api/analyze', async (request, response) => {
     return
   }
 
+  if (sessionData.usage.remainingToday <= 0) {
+    response.status(429).json({ message: '하루 전생 체험 횟수(3회)를 모두 사용했습니다.' })
+    return
+  }
+
   const imageBase64 = String(request.body?.imageBase64 ?? '').trim()
   const imageUrl = String(request.body?.imageUrl ?? '').trim()
   const mimeType = String(request.body?.mimeType ?? 'image/jpeg').trim()
@@ -189,19 +211,17 @@ app.post('/api/analyze', async (request, response) => {
     return
   }
 
-  const reservedCount = await reserveDailyAnalysis(session.userId)
-
-  if (!reservedCount) {
-    response.status(429).json({ message: '하루 전생 체험 횟수(3회)를 모두 사용했습니다.' })
-    return
-  }
-
   try {
     const result = await analyzeSoul({ imageBase64, imageUrl, mimeType })
-    await storeAnalysis(session.userId, result)
+    const storedAnalysisId = await storeAnalysisWithDailyUsage(session.userId, result)
+
+    if (!storedAnalysisId) {
+      response.status(429).json({ message: '하루 전생 체험 횟수(3회)를 모두 사용했습니다.' })
+      return
+    }
+
     response.json(result)
   } catch (error) {
-    await releaseDailyAnalysis(session.userId)
     response.status(500).json({
       message: error instanceof Error ? error.message : '분석 요청 처리 중 오류가 발생했습니다.',
     })

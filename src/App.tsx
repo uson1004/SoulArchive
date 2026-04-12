@@ -59,6 +59,7 @@ function App() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null)
   const [analysisResult, setAnalysisResult] = useState<SoulAnalysisResult | null>(null)
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
 
   const session = sessionQuery.data
   const user = session?.user ?? null
@@ -79,6 +80,20 @@ function App() {
       URL.revokeObjectURL(objectUrl)
     }
   }, [selectedFile])
+
+  useEffect(() => {
+    if (!toastMessage) {
+      return
+    }
+
+    const timeout = window.setTimeout(() => {
+      setToastMessage(null)
+    }, 4200)
+
+    return () => {
+      window.clearTimeout(timeout)
+    }
+  }, [toastMessage])
 
   useEffect(() => {
     if (!user && currentPage !== 'landing') {
@@ -156,6 +171,18 @@ function App() {
     setAnalysisResult(null)
   }
 
+  const handleAnalysisError = (error: Error) => {
+    setCurrentPage('upload')
+    void sessionQuery.refetch()
+    setToastMessage(
+      error.message
+        ? `영혼 조회에 실패했습니다. 사용 횟수는 차감하지 않았습니다. ${error.message}`
+        : '영혼 조회에 실패했습니다. 사용 횟수는 차감하지 않았습니다. 업로드 화면에서 다시 시도해 주세요.',
+    )
+  }
+
+  const toast = toastMessage ? <Toast message={toastMessage} onClose={() => setToastMessage(null)} /> : null
+
   const handleGoogleCredential = (credential: string) => {
     googleLoginMutation.mutate(credential, {
       onSuccess: (nextSession) => {
@@ -181,65 +208,83 @@ function App() {
 
   if (currentPage === 'onboarding' && user) {
     return (
-      <OnboardingPage
-        user={user}
-        onBack={() => setCurrentPage('landing')}
-        onComplete={() => setCurrentPage('upload')}
-      />
+      <>
+        {toast}
+        <OnboardingPage
+          user={user}
+          onBack={() => setCurrentPage('landing')}
+          onComplete={() => setCurrentPage('upload')}
+        />
+      </>
     )
   }
 
   if (currentPage === 'upload' && canExperience) {
     return (
-      <PhotoUploadPage
-        onBack={() => setCurrentPage('landing')}
-        selectedFile={selectedFile}
-        onFileSelect={handleFileSelect}
-        onStart={handleStartAnalysis}
-        serviceStatusLabel={serviceStatusLabel}
-        lastCheckedLabel={lastCheckedLabel}
-        userName={onboarding?.displayName ?? user?.name ?? '사용자'}
-        remainingToday={usage.remainingToday}
-        onLogout={handleLogout}
-        canStart={usage.remainingToday > 0}
-      />
+      <>
+        {toast}
+        <PhotoUploadPage
+          onBack={() => setCurrentPage('landing')}
+          selectedFile={selectedFile}
+          onFileSelect={handleFileSelect}
+          onStart={handleStartAnalysis}
+          serviceStatusLabel={serviceStatusLabel}
+          lastCheckedLabel={lastCheckedLabel}
+          userName={onboarding?.displayName ?? user?.name ?? '사용자'}
+          remainingToday={usage.remainingToday}
+          onLogout={handleLogout}
+          canStart={usage.remainingToday > 0}
+        />
+      </>
     )
   }
 
   if (currentPage === 'analysis' && canExperience) {
     return (
-      <AnalysisPage
-        file={selectedFile}
-        imageUrl={selectedImageUrl}
-        onBack={() => setCurrentPage('upload')}
-        onSuccess={handleAnalysisSuccess}
-      />
+      <>
+        {toast}
+        <AnalysisPage
+          file={selectedFile}
+          imageUrl={selectedImageUrl}
+          onBack={() => setCurrentPage('upload')}
+          onSuccess={handleAnalysisSuccess}
+          onError={handleAnalysisError}
+        />
+      </>
     )
   }
 
   if (currentPage === 'result' && analysisResult && canExperience) {
     return (
-      <AnalysisResultPage
-        result={analysisResult}
-        onBackToUpload={() => setCurrentPage('upload')}
-        onRestart={handleRestart}
-      />
+      <>
+        {toast}
+        <AnalysisResultPage
+          result={analysisResult}
+          onBackToUpload={() => setCurrentPage('upload')}
+          onRestart={handleRestart}
+        />
+      </>
     )
   }
 
   if (currentPage === 'history' && user) {
     return (
-      <AnalysisHistoryPage
-        user={user}
-        remainingToday={usage.remainingToday}
-        onBack={() => setCurrentPage('landing')}
-        onOpenResult={handleOpenHistoryDetail}
-      />
+      <>
+        {toast}
+        <AnalysisHistoryPage
+          user={user}
+          remainingToday={usage.remainingToday}
+          onBack={() => setCurrentPage('landing')}
+          onOpenResult={handleOpenHistoryDetail}
+        />
+      </>
     )
   }
 
   return (
-    <div className="min-h-screen bg-[#f6f6f8] text-slate-900">
+    <>
+      {toast}
+      <div className="min-h-screen bg-[#f6f6f8] text-slate-900">
       <header className="sticky top-0 z-50 border-b border-slate-200/90 bg-white/80 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 lg:px-10 xl:px-16">
           <div className="flex items-center gap-3">
@@ -596,6 +641,34 @@ function App() {
           </div>
         </div>
       </footer>
+      </div>
+    </>
+  )
+}
+
+type ToastProps = {
+  message: string
+  onClose: () => void
+}
+
+function Toast({ message, onClose }: ToastProps) {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-4 z-[100] flex justify-center px-4">
+      <div
+        role="alert"
+        aria-live="assertive"
+        className="pointer-events-auto flex max-w-xl items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 shadow-lg"
+      >
+        <div className="mt-0.5 text-amber-600">⚠️</div>
+        <p className="text-sm leading-6 text-amber-900">{message}</p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-sm font-semibold text-amber-700 transition hover:text-amber-900"
+        >
+          닫기
+        </button>
+      </div>
     </div>
   )
 }
