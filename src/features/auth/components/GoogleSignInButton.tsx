@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 declare global {
   interface Window {
@@ -31,7 +31,44 @@ type GoogleSignInButtonProps = {
 
 export function GoogleSignInButton({ onCredential }: GoogleSignInButtonProps) {
   const buttonContainerRef = useRef<HTMLDivElement | null>(null)
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
+  const envClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() || ''
+  const [clientId, setClientId] = useState(envClientId)
+
+  useEffect(() => {
+    if (envClientId) {
+      return
+    }
+
+    let isCancelled = false
+    const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim() || ''
+
+    void fetch(`${baseUrl}/api/config/public`, { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) {
+          return null
+        }
+
+        return (await response.json()) as { googleClientId?: string | null }
+      })
+      .then((payload) => {
+        if (isCancelled) {
+          return
+        }
+
+        const fallbackClientId = payload?.googleClientId?.trim() || ''
+
+        if (fallbackClientId) {
+          setClientId(fallbackClientId)
+        }
+      })
+      .catch(() => {
+        // Ignore fetch errors and keep warning UI.
+      })
+
+    return () => {
+      isCancelled = true
+    }
+  }, [envClientId])
 
   useEffect(() => {
     if (!clientId || !buttonContainerRef.current) {
@@ -86,7 +123,7 @@ export function GoogleSignInButton({ onCredential }: GoogleSignInButtonProps) {
   if (!clientId) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-800">
-        VITE_GOOGLE_CLIENT_ID가 설정되지 않아 구글 로그인을 렌더링할 수 없습니다.
+        VITE_GOOGLE_CLIENT_ID 또는 GOOGLE_CLIENT_ID가 설정되지 않아 구글 로그인을 렌더링할 수 없습니다.
       </div>
     )
   }

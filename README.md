@@ -46,6 +46,7 @@ SoulArchive frontend starter with TypeScript + React + Vite.
 
 - Frontend client code can only read variables exposed as `VITE_*` through `import.meta.env`.
 - The Google sign-in button uses `VITE_GOOGLE_CLIENT_ID`; if it is missing at build time, Vite falls back to `GOOGLE_CLIENT_ID`.
+- If the frontend still has no client id at runtime, it requests `/api/config/public` and uses `GOOGLE_CLIENT_ID` from the API server response.
 - The API server loads the root `.env` file on startup. Shell environment variables still take precedence over values from `.env`.
 - For server-side Google credential verification, set `GOOGLE_CLIENT_ID` as well.
 

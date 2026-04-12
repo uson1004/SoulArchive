@@ -92,6 +92,13 @@ app.get('/api/health', async (_request, response) => {
   }
 })
 
+app.get('/api/config/public', (_request, response) => {
+  const googleClientId =
+    process.env.VITE_GOOGLE_CLIENT_ID?.trim() || process.env.GOOGLE_CLIENT_ID?.trim() || null
+
+  response.json({ googleClientId })
+})
+
 app.get('/api/session', async (request, response) => {
   if (respondIfMissingEnv(response, ['DATABASE_URL', 'SESSION_SECRET'])) {
     return
