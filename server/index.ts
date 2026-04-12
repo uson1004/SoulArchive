@@ -21,7 +21,7 @@ import {
   parseSessionCookie,
 } from './lib/session'
 
-const app = express()
+export const app = express()
 
 const localDevHostnames = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -272,7 +272,7 @@ app.get('/api/analyses/:analysisId', async (request, response) => {
   response.json(detail)
 })
 
-async function start() {
+export async function startServer() {
   const missingDatabaseEnv = getMissingRequiredEnvKeys(['DATABASE_URL'])
 
   if (!missingDatabaseEnv.length) {
@@ -290,4 +290,8 @@ async function start() {
   })
 }
 
-void start()
+const isServerlessRuntime = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME)
+
+if (!isServerlessRuntime) {
+  void startServer()
+}
